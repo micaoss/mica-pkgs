@@ -17,7 +17,7 @@ russh-sftp = { workspace = true }
 # through russh-sftp.
 bytes = { workspace = true }
 # Local-time dates in the `ls -l` long names, as OpenSSH's sftp-server prints.
-chrono = { workspace = true }
+jiff = { workspace = true }
 # utimensat(2) on a path, which std offers only through an open file.
 rustix = { workspace = true }
 

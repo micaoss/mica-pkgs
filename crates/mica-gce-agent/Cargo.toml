@@ -11,7 +11,7 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 # The `expireOn` time of a google-ssh key comment.
-chrono = { workspace = true }
+jiff = { workspace = true }
 clap = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }

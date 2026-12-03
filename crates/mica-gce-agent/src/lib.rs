@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::accounts::Accounts;
@@ -42,12 +42,8 @@ pub fn admin_granted(grant: &Path) -> bool {
 
 /// Apply the metadata `document` once, at the current time, and log what
 /// changed. Returns when the earliest applied key expires.
-fn apply_document(
-    document: &Value,
-    paths: &Paths,
-    accounts: &dyn Accounts,
-) -> Option<chrono::DateTime<Utc>> {
-    let desired = keys::desired(document, Utc::now());
+fn apply_document(document: &Value, paths: &Paths, accounts: &dyn Accounts) -> Option<Timestamp> {
+    let desired = keys::desired(document, Timestamp::now());
     for refused in &desired.refused {
         tracing::warn!("ssh-keys line refused: {refused}");
     }
@@ -89,8 +85,9 @@ pub async fn run(
     let mut expiry = None;
     let mut backoff = FIRST_BACKOFF;
     loop {
-        let until_expiry = expiry
-            .map(|at: chrono::DateTime<Utc>| (at - Utc::now()).to_std().unwrap_or(Duration::ZERO));
+        let until_expiry = expiry.map(|at: Timestamp| {
+            Duration::try_from(at.duration_since(Timestamp::now())).unwrap_or(Duration::ZERO)
+        });
         tokio::select! {
             () = &mut shutdown => return,
             () = sleep_or_never(until_expiry) => {}
@@ -108,7 +105,7 @@ pub async fn run(
                     }
                     backoff = (backoff * 2).min(MAX_BACKOFF);
                     // A key may have expired while the server was away.
-                    if !expiry.is_some_and(|at| at <= Utc::now()) {
+                    if !expiry.is_some_and(|at| at <= Timestamp::now()) {
                         continue;
                     }
                 }

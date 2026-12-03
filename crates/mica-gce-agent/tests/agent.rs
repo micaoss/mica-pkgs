@@ -396,8 +396,8 @@ async fn keys_follow_the_metadata() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_expiring_key_goes_without_a_metadata_change() {
-    let soon = (chrono::Utc::now() + chrono::Duration::seconds(2))
-        .format("%Y-%m-%dT%H:%M:%S%z")
+    let soon = (jiff::Timestamp::now() + jiff::SignedDuration::from_secs(2))
+        .strftime("%Y-%m-%dT%H:%M:%S%z")
         .to_string();
     let (_fake, address) = Fake::start(metadata(
         json!({"ssh-keys": format!(

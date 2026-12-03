@@ -38,7 +38,10 @@ tracing = "0.1"
 # problem cannot be looked at more closely without a new image.
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tempfile = "3"
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+# Dates: the google-ssh `expireOn` of mica-gce-agent and the local-time `ls -l`
+# dates of mica-sftp-server, which need the local zone (TZ, /etc/localtime).
+# russh-sftp 4 depends on jiff 1 itself, so this adds no crate.
+jiff = "1.1"
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 rustix = { version = "1", features = ["fs"] }
@@ -57,7 +60,7 @@ rumqttd = { version = "0.20", default-features = false }
 # The SFTP v3 wire format for mica-sftp-server, the `/usr/lib/sftp-server`
 # dropbear execs for the sftp subsystem. Pure Rust; `bytes` is the buffer type
 # its packets decode from and encode to.
-russh-sftp = "3.0.0"
+russh-sftp = "4.0.0"
 bytes = "1"
 # mica-gce-agent's HTTP/1.1 client for the GCE metadata server: plain HTTP
 # to a link-local address, no TLS, no pool.

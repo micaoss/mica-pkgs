@@ -3,7 +3,7 @@
 
 use super::Session;
 use bytes::{Buf, Bytes};
-use russh_sftp::protocol::{FileAttributes, Init, Open, OpenFlags, Packet, StatusCode};
+use russh_sftp::protocol::{FileAttributes, Init, Open, OpenFlags, Packet, SftpHandle, StatusCode};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -50,7 +50,7 @@ fn open(session: &mut Session, id: u32, file: &Path, pflags: OpenFlags) -> Packe
     )
 }
 
-fn handle_of(packet: Packet) -> String {
+fn handle_of(packet: Packet) -> SftpHandle {
     match packet {
         Packet::Handle(handle) => handle.handle,
         other => panic!("expected a handle, got {other:?}"),

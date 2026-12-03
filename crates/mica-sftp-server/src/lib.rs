@@ -24,7 +24,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use bytes::Bytes;
 use russh_sftp::protocol::{
     Attrs, Data, File as NameEntry, FileAttributes, Handle as HandleReply, Name, OpenFlags, Packet,
-    Status, StatusCode, Version,
+    SftpHandle, Status, StatusCode, Version,
 };
 
 /// Largest request accepted, in bytes: OpenSSH's `SFTP_MAX_MSG_LENGTH`.
@@ -115,7 +115,7 @@ type Reply = Result<Packet, Failure>;
 /// Per-session state: the open handles.
 #[derive(Default)]
 pub struct Session {
-    handles: HashMap<String, Handle>,
+    handles: HashMap<SftpHandle, Handle>,
     next_handle: u64,
 }
 
@@ -174,14 +174,15 @@ impl Session {
         }
     }
 
-    fn insert(&mut self, handle: Handle) -> String {
-        let key = self.next_handle.to_string();
+    /// A new handle: the decimal count, as bytes on the wire.
+    fn insert(&mut self, handle: Handle) -> SftpHandle {
+        let key = SftpHandle::from(self.next_handle.to_string());
         self.next_handle += 1;
         self.handles.insert(key.clone(), handle);
         key
     }
 
-    fn file(&self, handle: &str) -> Result<&File, Failure> {
+    fn file(&self, handle: &SftpHandle) -> Result<&File, Failure> {
         match self.handles.get(handle) {
             Some(Handle::File(file)) => Ok(file),
             _ => Err(Failure::new(StatusCode::Failure)),
@@ -210,14 +211,14 @@ impl Session {
         Ok(Packet::Handle(HandleReply { id, handle }))
     }
 
-    fn close(&mut self, id: u32, handle: &str) -> Reply {
+    fn close(&mut self, id: u32, handle: &SftpHandle) -> Reply {
         match self.handles.remove(handle) {
             Some(_) => Ok(ok(id)),
             None => Err(Failure::new(StatusCode::Failure)),
         }
     }
 
-    fn read(&self, id: u32, handle: &str, offset: u64, len: u32) -> Reply {
+    fn read(&self, id: u32, handle: &SftpHandle, offset: u64, len: u32) -> Reply {
         let file = self.file(handle)?;
         let mut data = vec![0u8; len.min(MAX_READ_LENGTH) as usize];
         let mut filled = 0;
@@ -236,12 +237,12 @@ impl Session {
         Ok(Packet::Data(Data { id, data }))
     }
 
-    fn write(&self, id: u32, handle: &str, offset: u64, data: &[u8]) -> Reply {
+    fn write(&self, id: u32, handle: &SftpHandle, offset: u64, data: &[u8]) -> Reply {
         self.file(handle)?.write_all_at(data, offset)?;
         Ok(ok(id))
     }
 
-    fn fstat(&self, id: u32, handle: &str) -> Reply {
+    fn fstat(&self, id: u32, handle: &SftpHandle) -> Reply {
         match self.handles.get(handle) {
             Some(Handle::File(file)) => Ok(attrs(id, &file.metadata()?)),
             Some(Handle::Dir { path, .. }) => Ok(attrs(id, &fs::metadata(path)?)),
@@ -249,7 +250,7 @@ impl Session {
         }
     }
 
-    fn fsetstat(&self, id: u32, handle: &str, attrs: &FileAttributes) -> Reply {
+    fn fsetstat(&self, id: u32, handle: &SftpHandle, attrs: &FileAttributes) -> Reply {
         match self.handles.get(handle) {
             Some(Handle::File(file)) => set_file_attributes(file, attrs)?,
             Some(Handle::Dir { path, .. }) => set_path_attributes(path, attrs)?,
@@ -267,11 +268,11 @@ impl Session {
         Ok(Packet::Handle(HandleReply { id, handle }))
     }
 
-    fn readdir(&mut self, id: u32, handle: &str) -> Reply {
+    fn readdir(&mut self, id: u32, handle: &SftpHandle) -> Reply {
         let Some(Handle::Dir { entries, .. }) = self.handles.get_mut(handle) else {
             return Err(Failure::new(StatusCode::Failure));
         };
-        let now = chrono::Local::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let mut files = Vec::new();
         for entry in entries.by_ref() {
             let entry = entry?;
@@ -358,15 +359,18 @@ fn wire_time(seconds: i64) -> u32 {
 fn long_name(name: &str, meta: &fs::Metadata, now: i64) -> String {
     const SIX_MONTHS: i64 = 365 * 24 * 60 * 60 / 2;
     let mtime = meta.mtime();
-    let date = chrono::DateTime::from_timestamp(mtime, 0)
-        .map(|utc| utc.with_timezone(&chrono::Local))
-        .map_or_else(String::new, |local| {
-            if (now - mtime).abs() < SIX_MONTHS {
-                local.format("%b %e %H:%M").to_string()
-            } else {
-                local.format("%b %e  %Y").to_string()
-            }
-        });
+    let date = jiff::Timestamp::from_second(mtime)
+        .map(|utc| utc.to_zoned_datetime(jiff::tz::TimeZone::system()))
+        .map_or_else(
+            |_| String::new(),
+            |local| {
+                if (now - mtime).abs() < SIX_MONTHS {
+                    local.strftime("%b %e %H:%M").to_string()
+                } else {
+                    local.strftime("%b %e  %Y").to_string()
+                }
+            },
+        );
     format!(
         "{:<10} {:>3} {:<8} {:<8} {:>8} {date} {name}",
         mode_string(meta.mode()),
