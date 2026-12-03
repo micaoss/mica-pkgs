@@ -191,6 +191,72 @@ mod tests {
         json!({"instance": {"attributes": instance}, "project": {"attributes": project}})
     }
 
+    /// Golden `expireOn` readings, pinned before chrono goes so its
+    /// replacement reads every string the same: (text, the instant as Unix
+    /// seconds and nanoseconds) or None for a refused one. gcloud and the
+    /// console write `+0000`.
+    #[test]
+    fn expire_on_readings_are_pinned() {
+        let cases: &[(&str, Option<(i64, u32)>)] = &[
+            ("2026-11-08T12:00:00+0000", Some((1_794_139_200, 0))),
+            (
+                "2026-11-08T12:00:00.123456+0000",
+                Some((1_794_139_200, 123_456_000)),
+            ),
+            ("2026-11-08T12:00:00-0130", Some((1_794_144_600, 0))),
+            ("2026-11-08T12:00:00+01:00", Some((1_794_135_600, 0))),
+            ("2026-11-08T12:00:00Z", Some((1_794_139_200, 0))),
+            (
+                "2026-11-08T12:00:00.5+01:00",
+                Some((1_794_135_600, 500_000_000)),
+            ),
+            // chrono's RFC 3339 reading also takes a lower-case `t`/`z`
+            // and a space for the `T`; a replacement must too.
+            ("2026-11-08t12:00:00z", Some((1_794_139_200, 0))),
+            ("2026-11-08 12:00:00+00:00", Some((1_794_139_200, 0))),
+            ("2026-11-08T12:00:00", None),
+            ("2026-11-08", None),
+            ("", None),
+            ("2026-02-30T00:00:00+0000", None),
+            ("2026-11-08T24:00:00+0000", None),
+            // Edge forms, pinned as chrono reads them.
+            ("2026-11-08T12:00Z", None),
+            ("2026-11-08T12:00:00+01", None),
+            // Digits past nanoseconds are dropped.
+            (
+                "2026-11-08T12:00:00.1234567891+0000",
+                Some((1_794_139_200, 123_456_789)),
+            ),
+            ("2026-11-08T12:00:00,5Z", None),
+            ("20261108T120000Z", None),
+            ("+002026-11-08T12:00:00Z", None),
+            ("2026-11-08T12:00:00+00:00[UTC]", None),
+            (" 2026-11-08T12:00:00Z", None),
+            ("2026-11-08T12:00:00Z ", None),
+            // A leap second reads as the instant after 23:59:59.
+            ("2026-12-31T23:59:60Z", Some((1_798_761_600, 0))),
+            ("2026-12-31T23:59:60+0000", Some((1_798_761_600, 0))),
+        ];
+        let mut wrong = Vec::new();
+        for (text, want) in cases {
+            let got = expire_on(&json!({"expireOn": text}).to_string())
+                .ok()
+                .flatten()
+                .map(|at| {
+                    // chrono keeps a leap second as nanoseconds >= 1e9.
+                    let nanos = at.timestamp_subsec_nanos();
+                    (
+                        at.timestamp() + i64::from(nanos / 1_000_000_000),
+                        nanos % 1_000_000_000,
+                    )
+                });
+            if got != *want {
+                wrong.push(format!("`{text}`: {got:?}, want {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn a_plain_line_keeps_its_comment() {
         let key = parse_line(&format!("alice:{ED} alice@laptop"))

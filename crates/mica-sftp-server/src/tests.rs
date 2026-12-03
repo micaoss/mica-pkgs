@@ -7,6 +7,7 @@ use russh_sftp::protocol::{FileAttributes, Init, Open, OpenFlags, Packet, Status
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+mod dates;
 mod files;
 mod metadata;
 mod protocol;
