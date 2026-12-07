@@ -1,6 +1,6 @@
 Package: mica-mqtt-broker
-Version: 0.0.1-6
-Source-Date-Epoch: 1796256000
+Version: 0.0.1-7
+Source-Date-Epoch: 1796601600
 Architecture: @ARCH@
 Maintainer: mica build <mica@example.invalid>
 Section: admin
